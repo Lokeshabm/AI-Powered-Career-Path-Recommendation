@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import './AIChatbot.css';
-import axios from 'axios';
+import { sendChatMessage } from '../services/api';
 
 const AIChatbot = () => {
     const [isOpen, setIsOpen] = useState(false);
@@ -32,18 +32,16 @@ const AIChatbot = () => {
         setInput('');
         setLoading(true);
 
-       try {
-    const response = await axios.post('https://ai-based-smart-career-guidance.onrender.com/api/career/chat', {
-        message: input,
-        history: messages.map(m => ({
-            sender: m.role === 'ai' ? 'bot' : 'user',
-            text: m.text
-        }))
-    });
+        try {
+            const history = messages.map(m => ({
+                sender: m.role === 'ai' ? 'bot' : 'user',
+                text: m.text
+            }));
+            const data = await sendChatMessage(input, history);
 
             const aiMessage = { 
                 role: 'ai', 
-                text: response.data.text || "I'm sorry, I couldn't process that. Please try again." 
+                text: data.text || "I'm sorry, I couldn't process that. Please try again." 
             };
             setMessages(prev => [...prev, aiMessage]);
         } catch (error) {
