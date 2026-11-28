@@ -3,8 +3,8 @@ import axios from 'axios';
 
 export const AuthContext = createContext();
 
-// Use environment variable for production, fallback to localhost for development
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+// Use environment variable for production, fallback to localhost for local dev or live backend on production
+const API_BASE_URL = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:5001/api' : 'https://ai-powered-career-backend.vercel.app/api');
 
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
