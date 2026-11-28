@@ -34,9 +34,10 @@ const Profile = () => {
 
     api.get('/career/history')
       .then((res) => {
-        if (res.success) {
-          setHistory(res.assessments || []);
-          const score = Math.min(20 + (res.assessments?.length || 0) * 12 + (user.badges?.length || 1) * 10 + (user.streak || 1) * 4, 100);
+        const data = res.data || res;
+        if (data.success) {
+          setHistory(data.assessments || []);
+          const score = Math.min(20 + (data.assessments?.length || 0) * 12 + (user.badges?.length || 1) * 10 + (user.streak || 1) * 4, 100);
           setStrength(score);
         }
       })

@@ -194,8 +194,9 @@ Phase 1: Basics
                 history: []
             });
             
-            if (response.success) {
-                setRoadmap(response.response);
+            const data = response.data || response;
+            if (data.success) {
+                setRoadmap(data.text || data.response);
             } else {
                 throw new Error('Failed to generate roadmap');
             }

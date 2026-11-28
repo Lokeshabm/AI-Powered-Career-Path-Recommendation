@@ -168,13 +168,14 @@ const ResumeBuilder = () => {
                 section: aiSection,
                 context: aiContext,
             });
-            if (res.success && res.suggestions?.length) {
-                setAiSuggestions(res.suggestions);
+            const data = res.data || res;
+            if (data.success && data.suggestions?.length) {
+                setAiSuggestions(data.suggestions);
             } else {
-                setSuggestionsError('Could not generate suggestions. Try again.');
+                setSuggestionsError(data.message || 'Could not generate suggestions. Try again.');
             }
         } catch (err) {
-            setSuggestionsError('Failed to connect. Please ensure you are logged in.');
+            setSuggestionsError(err.response?.data?.message || 'Failed to connect. Please try again.');
         } finally {
             setIsLoadingSuggestions(false);
         }
