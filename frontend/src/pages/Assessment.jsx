@@ -183,12 +183,18 @@ const Assessment = () => {
       const response = await getCareerRecommendations(answers.q3, answers.q7);
 
       if (response.success) {
-        // Award points for completing assessment
-        await updateStats({ points: 100 });
+        // Award points for completing assessment (if logged in)
+        try {
+          if (localStorage.getItem('token')) {
+            await updateStats({ points: 100 });
+          }
+        } catch (statErr) {
+          console.warn("Could not award assessment points (user may be guest):", statErr);
+        }
 
         // Transform backend response to match UI format
         const parsedResults = {
-          analysis: "Our backend analyzed your skills and suggested these paths.",
+          analysis: response.analysis || "Our backend analyzed your skills and suggested these paths.",
           scores: response.recommendations.map(r => ({
             career: r.role,
             score: parseInt(r.match)

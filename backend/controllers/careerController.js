@@ -1,13 +1,49 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const Assessment = require("../models/Assessment");
 
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-flash-lite-latest";
+
+const FALLBACK_MODELS = [
+    GEMINI_MODEL,
+    "gemini-3.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3.7-flash"
+];
+
+async function generateWithFallback(content) {
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    let lastError;
+    for (const modelName of FALLBACK_MODELS) {
+        try {
+            const model = genAI.getGenerativeModel({ model: modelName });
+            return await model.generateContent(content);
+        } catch (err) {
+            lastError = err;
+            console.warn(`[Gemini Fallback] Model ${modelName} failed (${err.message}). Trying next...`);
+        }
+    }
+    throw lastError;
+}
+
+async function sendChatWithFallback(chatHistory, message) {
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    let lastError;
+    for (const modelName of FALLBACK_MODELS) {
+        try {
+            const model = genAI.getGenerativeModel({ model: modelName });
+            const chat = model.startChat({ history: chatHistory });
+            return await chat.sendMessage(message);
+        } catch (err) {
+            lastError = err;
+            console.warn(`[Gemini Fallback] Chat model ${modelName} failed (${err.message}). Trying next...`);
+        }
+    }
+    throw lastError;
+}
+
 exports.getRecommendations = async (req, res) => {
     try {
         const { skills, interests } = req.body;
-        
-        // Initialize Gemini API
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             As a career counselor, analyze the following user profile and provide career recommendations.
@@ -26,7 +62,7 @@ exports.getRecommendations = async (req, res) => {
             Roadmap paths available: /data-scientist, /ai-engineer, /cloud-architect, /cybersecurity, /game-developer, /ml-engineer, /mobile-ui-designer, /skills/python, /skills/javascript, /skills/react.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text();
         
@@ -63,9 +99,6 @@ exports.chat = async (req, res) => {
         const { message, history } = req.body;
         
         // Initialize Gemini API
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
         // Gemini requires the history to start with a 'user' message
         const chatHistory = (history || []).filter(h => h.text).map(h => ({
             role: h.sender === 'bot' ? 'model' : 'user',
@@ -77,11 +110,7 @@ exports.chat = async (req, res) => {
             chatHistory.shift();
         }
 
-        const chat = model.startChat({
-            history: chatHistory
-        });
-
-        const result = await chat.sendMessage(message);
+        const result = await sendChatWithFallback(chatHistory, message);
         const response = await result.response;
         const text = response.text();
 
@@ -161,9 +190,6 @@ exports.analyzeResume = async (req, res) => {
             return res.status(400).json({ success: false, message: 'No resume file uploaded.' });
         }
 
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
         const prompt = `
             You are an expert career coach and resume reviewer.
             A candidate has submitted a resume for the target role: "${targetRole}".
@@ -178,7 +204,7 @@ exports.analyzeResume = async (req, res) => {
             }
         `;
 
-        const result = await model.generateContent([
+        const result = await generateWithFallback([
             prompt,
             {
                 inlineData: {
@@ -233,8 +259,6 @@ exports.getHistory = async (req, res) => {
 exports.startInterview = async (req, res) => {
     try {
         const { targetRole, history } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             You are a professional technical interviewer for a "${targetRole}" role.
@@ -243,7 +267,7 @@ exports.startInterview = async (req, res) => {
             Previous questions asked: ${history || 'None'}
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim();
 
@@ -257,8 +281,6 @@ exports.startInterview = async (req, res) => {
 exports.submitAnswer = async (req, res) => {
     try {
         const { targetRole, question, answer } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             Evaluate this interview answer for a "${targetRole}" role.
@@ -273,7 +295,7 @@ exports.submitAnswer = async (req, res) => {
             }
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text();
         const jsonMatch = text.match(/\{[\s\S]*\}/);
@@ -289,8 +311,6 @@ exports.submitAnswer = async (req, res) => {
 exports.generateCoverLetter = async (req, res) => {
     try {
         const { targetRole, resumeContent } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             You are a professional hiring manager. Create a high-quality, persuasive cover letter for a candidate.
@@ -304,7 +324,7 @@ exports.generateCoverLetter = async (req, res) => {
             - Return ONLY the text of the cover letter.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim();
 
@@ -318,8 +338,6 @@ exports.generateCoverLetter = async (req, res) => {
 exports.generateStudyPlan = async (req, res) => {
     try {
         const { targetRole, missingSkills } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             A candidate wants to become a "${targetRole}" but lacks these skills: "${missingSkills.join(', ')}".
@@ -341,7 +359,7 @@ exports.generateStudyPlan = async (req, res) => {
             Return ONLY the JSON array.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text();
         const jsonMatch = text.match(/\[[\s\S]*\]/);
@@ -356,9 +374,6 @@ exports.generateStudyPlan = async (req, res) => {
 
 exports.getDailyTip = async (req, res) => {
     try {
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
         const prompt = `
             Give a single, powerful career advice or job market insight for a tech student in 2026.
             It should be 2 sentences max. 
@@ -366,7 +381,7 @@ exports.getDailyTip = async (req, res) => {
             Format: "TIP: [Advice] | PULSE: [Emoji]"
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim();
 
@@ -379,8 +394,6 @@ exports.getDailyTip = async (req, res) => {
 exports.generateVideoScript = async (req, res) => {
     try {
         const { targetRole, skills } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             Generate a professional 60-second video resume script for a candidate applying for: "${targetRole}".
@@ -398,7 +411,7 @@ exports.generateVideoScript = async (req, res) => {
             [00:40 - 01:00] Conclusion: ...
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim();
 
@@ -412,8 +425,6 @@ exports.generateVideoScript = async (req, res) => {
 exports.getCompanyCheatSheet = async (req, res) => {
     try {
         const { companyName, targetRole } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             You are an expert interview coach. Generate an "Interview Cheat Sheet" for a candidate interviewing at "${companyName}" for the role of "${targetRole}".
@@ -425,7 +436,7 @@ exports.getCompanyCheatSheet = async (req, res) => {
             Format the response clearly with headings.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim();
 
@@ -439,8 +450,6 @@ exports.getCompanyCheatSheet = async (req, res) => {
 exports.getSalaryInsight = async (req, res) => {
     try {
         const { targetRole, location } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             Act as a Compensation Expert. Provide salary insights for "${targetRole}" in "${location}".
@@ -452,7 +461,7 @@ exports.getSalaryInsight = async (req, res) => {
             Format the response clearly.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim();
 
@@ -466,8 +475,6 @@ exports.getSalaryInsight = async (req, res) => {
 exports.generateOutreach = async (req, res) => {
     try {
         const { targetRole, purpose } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             Act as a Networking Expert. Write a professional outreach message for a candidate interested in a "${targetRole}" role.
@@ -480,7 +487,7 @@ exports.generateOutreach = async (req, res) => {
             Keep the tone professional yet engaging.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim();
 
@@ -494,8 +501,6 @@ exports.generateOutreach = async (req, res) => {
 exports.generateSkillQuiz = async (req, res) => {
     try {
         const { topic } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             Generate a technical MCQ quiz on the topic: "${topic}".
@@ -513,7 +518,7 @@ exports.generateSkillQuiz = async (req, res) => {
             Do not include markdown backticks.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         let text = response.text().trim();
         
@@ -534,8 +539,6 @@ exports.generateSkillQuiz = async (req, res) => {
 exports.getJobMatchScore = async (req, res) => {
     try {
         const { mySkills, jobDescription } = req.body;
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
             You are an expert ATS (Applicant Tracking System) and career coach.
@@ -553,7 +556,7 @@ exports.getJobMatchScore = async (req, res) => {
             Do not include markdown or backticks.
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const text = response.text().trim().replace(/```json/g, '').replace(/```/g, '').trim();
         const jsonMatch = text.match(/\{[\s\S]*\}/);
@@ -577,9 +580,6 @@ exports.getResumeSuggestions = async (req, res) => {
             return res.status(400).json({ success: false, message: 'targetRole and section are required.' });
         }
 
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-
         const prompt = `
             You are an expert resume writer and career coach.
             Generate exactly 5 powerful, ATS-optimized resume bullet points for the "${section}" section of a resume targeting the role: "${targetRole}".
@@ -595,7 +595,7 @@ exports.getResumeSuggestions = async (req, res) => {
             Example format: ["Bullet 1...", "Bullet 2...", "Bullet 3...", "Bullet 4...", "Bullet 5..."]
         `;
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         let text = response.text().trim().replace(/```json/g, '').replace(/```/g, '').trim();
 
@@ -616,9 +616,6 @@ exports.negotiationSimulator = async (req, res) => {
         if (!process.env.GEMINI_API_KEY) {
             return res.status(500).json({ success: false, message: 'API key not configured' });
         }
-
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const systemContext = `
             You are a tough, realistic, but professional HR Recruiter for a company named "${company}".
@@ -641,7 +638,7 @@ exports.negotiationSimulator = async (req, res) => {
 
         const prompt = systemContext + "\n\n" + historyForPrompt + "Candidate: " + userMessage + "\nRecruiter:";
 
-        const result = await model.generateContent(prompt);
+        const result = await generateWithFallback(prompt);
         const response = await result.response;
         const aiMessage = response.text().trim();
 
